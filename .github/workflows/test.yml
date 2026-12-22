@@ -1,0 +1,48 @@
+# Runs the action itself on the demo agent (simulated models, no keys): an unchanged agent must pass,
+# and the demo's change, which breaks a rule, must be blocked.
+name: test
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - name: Set up the demo agent with a baseline
+        run: |
+          curl -fsSL https://verctrl.com/docs/shop-assistant.tar.gz | tar -xz
+          cd shop-assistant
+          git init -q -b main
+          git config user.name test && git config user.email test@example.com
+          node scripts/generate-traces.mjs
+          npx --yes verctrl traces import traces/
+          npx --yes verctrl world build
+          git add -A && git commit -qm baseline
+          npx --yes verctrl commit
+          git add -A && git diff --cached --quiet || git commit -qm "pin the baseline"
+      - id: same
+        name: An unchanged agent passes
+        uses: ./
+        with: { world: shop-assistant, baseline: main, episodes: '60', report-name: report-unchanged }
+      - name: Make the change
+        working-directory: shop-assistant
+        run: git checkout -qb change && cp -r variants/after/. . && git commit -qam "swap the model"
+      - id: worse
+        name: A change that breaks a rule is blocked
+        continue-on-error: true
+        uses: ./
+        with: { world: shop-assistant, baseline: main, report-name: report-blocked }
+      - name: Check both results
+        env:
+          SAME: ${{ steps.same.outputs.exit-code }}
+          WORSE: ${{ steps.worse.outputs.exit-code }}
+          OUTCOME: ${{ steps.worse.outcome }}
+          REPORT: ${{ steps.worse.outputs.report }}
+        run: |
+          echo "unchanged: $SAME, changed: $WORSE ($OUTCOME), report: $REPORT"
+          test "$SAME" = 0 && test "$WORSE" = 1 && test "$OUTCOME" = failure
+          test -f "shop-assistant/$REPORT"

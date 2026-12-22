@@ -1,0 +1,84 @@
+# getVerCtrl/check: run a verCtrl rehearsal in GitHub Actions and fail the job when the gate blocks.
+# Works with no account. With VERCTRL_TOKEN set (Team), the run is pushed and the cloud posts the
+# `verCtrl / world` and `verCtrl / agent` checks on the commit.
+name: verCtrl check
+description: Rehearse the agent change in its pinned world and fail on confirmed regressions.
+author: verCtrl
+branding: { icon: check-circle, color: blue }
+
+inputs:
+  world:
+    description: Path to the repo (or subdirectory) holding .verctrl/config.yaml and world.lock.
+    default: .
+  gate:
+    description: no-regressions | no-required-failures | report-only
+    default: no-regressions
+  calibration-max:
+    description: Maximum acceptable world calibration error (e.g. 0.05). Checked when the world is calibrated.
+    default: ''
+  episodes:
+    description: 'Scenarios to sample (default from config).'
+    default: ''
+  noise:
+    description: full | sample | off
+    default: ''
+  version:
+    description: verctrl version to install.
+    default: latest
+  baseline:
+    description: 'Baseline git ref (default: the merge base with the default branch).'
+    default: ''
+  report-name:
+    description: Name of the uploaded report. Set it when one workflow runs the action more than once.
+    default: verctrl-report
+
+outputs:
+  exit-code:
+    description: '0 pass, 1 blocked, 2 usage error, 3 infrastructure error.'
+    value: ${{ steps.eval.outputs.exit-code }}
+  report:
+    description: Path to report.html.
+    value: ${{ steps.eval.outputs.report }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v5
+      with: { node-version: 22 }
+    - name: Fetch the default branch for the merge base
+      shell: bash
+      env:
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      run: git fetch --no-tags --depth=200 origin "+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH" || true
+    - id: eval
+      name: verctrl eval
+      shell: bash
+      working-directory: ${{ inputs.world }}
+      env:
+        # Inputs reach the script as variables, never pasted into it, so a value cannot run as code.
+        VERCTRL_CALIBRATION_MAX: ${{ inputs.calibration-max }}
+        IN_GATE: ${{ inputs.gate }}
+        IN_EPISODES: ${{ inputs.episodes }}
+        IN_NOISE: ${{ inputs.noise }}
+        IN_BASELINE: ${{ inputs.baseline }}
+        IN_VERSION: ${{ inputs.version }}
+      run: |
+        set +e
+        args=(eval --ci --gate "$IN_GATE")
+        [ -n "$IN_EPISODES" ] && args+=(--episodes "$IN_EPISODES")
+        [ -n "$IN_NOISE" ] && args+=(--noise "$IN_NOISE")
+        [ -n "$IN_BASELINE" ] && args+=(--baseline "$IN_BASELINE")
+        [ -n "${VERCTRL_TOKEN:-}" ] && args+=(--push)
+        npx --yes "verctrl@$IN_VERSION" "${args[@]}"
+        code=$?
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        echo "report=$(ls -td .verctrl/runs/*/ 2>/dev/null | head -1)report.html" >> "$GITHUB_OUTPUT"
+        exit $code
+    - name: Upload the report
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.report-name }}
+        path: ${{ inputs.world }}/.verctrl/runs/
+        include-hidden-files: true
+        if-no-files-found: ignore

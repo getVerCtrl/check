@@ -1,0 +1,35 @@
+# GitLab CI component (not published on GitLab yet) that runs a verCtrl rehearsal and fails the job
+# when the gate blocks.
+# With VERCTRL_TOKEN set as a CI variable (Team), the run is pushed and the cloud posts the
+# `verCtrl / world` and `verCtrl / agent` commit statuses and a merge request note.
+spec:
+  inputs:
+    world: { default: '.' }
+    gate: { default: no-regressions, options: [no-regressions, no-required-failures, report-only] }
+    calibration-max: { default: '' }
+    episodes: { default: '' }
+    noise: { default: '' }
+    version: { default: latest }
+    stage: { default: test }
+---
+verctrl-check:
+  stage: $[[ inputs.stage ]]
+  image: node:22
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  variables:
+    GIT_DEPTH: '200'
+    VERCTRL_CALIBRATION_MAX: $[[ inputs.calibration-max ]]
+  script:
+    - git fetch --no-tags origin "$CI_DEFAULT_BRANCH:refs/remotes/origin/$CI_DEFAULT_BRANCH" || true
+    - cd "$[[ inputs.world ]]"
+    - args="eval --ci --gate $[[ inputs.gate ]]"
+    - '[ -n "$[[ inputs.episodes ]]" ] && args="$args --episodes $[[ inputs.episodes ]]"'
+    - '[ -n "$[[ inputs.noise ]]" ] && args="$args --noise $[[ inputs.noise ]]"'
+    - '[ -n "$VERCTRL_TOKEN" ] && args="$args --push"'
+    - npx --yes "verctrl@$[[ inputs.version ]]" $args
+  artifacts:
+    when: always
+    paths: [$[[ inputs.world ]]/.verctrl/runs/]
+    expire_in: 30 days
