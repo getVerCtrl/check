@@ -1,8 +1,9 @@
 # verCtrl check
 
-Rehearse a change to your AI agent on every pull request, and fail the job when it breaks one of your
-rules. The action runs the open-source [verctrl](https://www.npmjs.com/package/verctrl) CLI. No account
-needed: it runs on your own model key.
+**Change your AI app without breaking it.** This action rehearses every pull request against real situations
+from your own users, shows what got better and what broke, and fails the job when a change breaks one of your
+rules. It runs the open-source [verctrl](https://www.npmjs.com/package/verctrl) CLI on your own model key. No
+account needed.
 
 ```yaml
 name: verctrl
