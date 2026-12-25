@@ -45,17 +45,25 @@ runs:
   steps:
     - uses: actions/setup-node@v5
       with: { node-version: 22 }
-    - name: Fetch the default branch for the merge base
+    - name: Fetch the branch to compare with, and the history it needs
       shell: bash
       env:
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-      run: git fetch --no-tags --depth=200 origin "+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH" || true
+      # GITHUB_BASE_REF is the target branch of a pull request. No depth: it would cut a full clone short.
+      run: |
+        if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+          git fetch --no-tags --unshallow origin "$(git rev-parse HEAD)" || true
+        fi
+        for b in "$GITHUB_BASE_REF" "$DEFAULT_BRANCH"; do
+          [ -n "$b" ] && git fetch --no-tags origin "+refs/heads/$b:refs/remotes/origin/$b" || true
+        done
     - id: eval
       name: verctrl eval
       shell: bash
       working-directory: ${{ inputs.world }}
       env:
         # Inputs reach the script as variables, never pasted into it, so a value cannot run as code.
+        VERCTRL_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         VERCTRL_CALIBRATION_MAX: ${{ inputs.calibration-max }}
         IN_GATE: ${{ inputs.gate }}
         IN_EPISODES: ${{ inputs.episodes }}

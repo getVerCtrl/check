@@ -19,10 +19,12 @@ verctrl-check:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   variables:
-    GIT_DEPTH: '200'
+    # The full history: the baseline is where this branch left its target branch.
+    GIT_DEPTH: '0'
     VERCTRL_CALIBRATION_MAX: $[[ inputs.calibration-max ]]
   script:
-    - git fetch --no-tags origin "$CI_DEFAULT_BRANCH:refs/remotes/origin/$CI_DEFAULT_BRANCH" || true
+    - base="${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-$CI_DEFAULT_BRANCH}"
+    - git fetch --no-tags origin "+refs/heads/$base:refs/remotes/origin/$base" || true
     - cd "$[[ inputs.world ]]"
     - args="eval --ci --gate $[[ inputs.gate ]]"
     - '[ -n "$[[ inputs.episodes ]]" ] && args="$args --episodes $[[ inputs.episodes ]]"'
